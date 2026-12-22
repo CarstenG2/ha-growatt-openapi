@@ -43,5 +43,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - run: pip install pytest-homeassistant-custom-component
+      # habluetooth 10 dropped util.recover_adapter, which the test fixtures still patch
+      - run: pip install pytest-homeassistant-custom-component "habluetooth<10"
       - run: python -m pytest -o asyncio_mode=auto tests_ha
