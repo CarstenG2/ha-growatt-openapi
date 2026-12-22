@@ -86,6 +86,16 @@ def _day(field: str) -> Callable[[GrowattData], Any]:
     return lambda data: to_float(data.day_totals.get(field))
 
 
+def _difference(plus: str, minus: str) -> Callable[[GrowattData], Any]:
+    """plus - minus of two live fields; None if either is missing."""
+
+    def value(data: GrowattData) -> float | None:
+        a, b = to_float(data.status.get(plus)), to_float(data.status.get(minus))
+        return None if a is None or b is None else round(a - b, 3)
+
+    return value
+
+
 def _live(
     field: str,
     device_class: SensorDeviceClass | None,
@@ -146,6 +156,23 @@ SENSORS: tuple[GrowattSensorDescription, ...] = (
         value_fn=lambda data: (
             None if data.status.get("status") in (None, "") else str(data.status["status"])
         ),
+    ),
+    # Signed sums for energy managers such as the EOS Energiezentrale.
+    GrowattSensorDescription(
+        key="battery_power",
+        name="Battery power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=KW,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_difference("chargePower", "pdisCharge1"),
+    ),
+    GrowattSensorDescription(
+        key="grid_power",
+        name="Grid power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=KW,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_difference("pactouser", "pactogrid"),
     ),
     _total("etouser"),
     _total("elocalLoad"),

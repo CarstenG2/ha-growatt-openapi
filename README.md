@@ -26,6 +26,7 @@ your sensors keep working when the API does not.
 | Fallback | automatic switch to the Growatt web portal if the API is unusable, automatic return |
 | Portal values | the portal's own daily figures (grid import, export, system output) computed exactly from the API counters |
 | Battery management | BMS charge/discharge current limit, battery current, temperatures, cell voltages, cycles, SOH |
+| Energy management | battery mode select and power limits for [Akkudoktor EOS](https://github.com/Akkudoktor-EOS/EOS) through the [EOS Energiezentrale](https://github.com/Akkudoktor-EOS/EOS-Energiezentrale), see [Battery control and Akkudoktor EOS](#battery-control-and-akkudoktor-eos) |
 | Documentation | every field, every setting and every allowed value explained, with its source |
 
 The core Home Assistant integration `growatt_server` offers, according to its documentation,
@@ -87,14 +88,54 @@ The settings are also read again after every write. Saving the options reloads t
 ## Entities
 
 - **Enabled after setup:** the 26 most important live values (PV, battery, grid, load powers
-  and energies, battery management current and temperature), the portal's daily figures,
-  the datalogger time and the time of the last successful poll.
+  and energies, battery management current and temperature), signed battery and grid power,
+  the battery control entities, the portal's daily figures, the datalogger time and the time
+  of the last successful poll.
 - **Disabled after setup:** every other live value and all settings. Enable the ones you need
   under **Settings** -> **Devices & services** -> **Growatt OpenAPI** -> **Entities**.
 - Entity names are the official API field names, so every value can be looked up in the
   [Growatt OpenAPI documentation](https://www.showdoc.com.cn/262556420217021).
 
 Full list with meaning, unit, source and allowed values: [docs/attributes.md](docs/attributes.md).
+
+## Battery control and Akkudoktor EOS
+
+The integration controls the battery with one select and four numbers, built to match the
+generic battery plugin of the [EOS Energiezentrale](https://github.com/Akkudoktor-EOS/EOS-Energiezentrale),
+the Home Assistant integration of the [Akkudoktor EOS](https://github.com/Akkudoktor-EOS/EOS)
+energy optimizer. EOS plans when the battery charges and discharges; the Energiezentrale carries
+the plan out through these entities. No custom plugin is needed.
+
+| Entity | Meaning |
+|---|---|
+| `select` Battery mode | `auto`, `limits`, `block_discharge`, `grid_charge`, `grid_discharge` |
+| `number` Battery charge limit | W, 0 to the rated power (`pmax`) |
+| `number` Battery discharge limit | W, 0 to the rated power (`pmax`) |
+| `number` Battery minimum SOC | %, floor for discharging |
+| `number` Battery maximum SOC | %, ceiling for grid charging |
+| `sensor` Battery power | kW, positive while charging |
+| `sensor` Grid power | kW, positive while importing |
+
+The official API offers no direct power set point for SPH inverters, so each mode is written
+as the priority settings it does offer:
+
+| Mode | Inverter settings |
+|---|---|
+| `auto` | Load first, all charge and discharge periods off, discharge down to the minimum SOC (at least 10 %, the lowest load-first stop SOC an SPH accepts) |
+| `limits` | Load first; a discharge limit of 0 W keeps the battery from discharging. Load first has no charge power setting, so the charge limit applies in `grid_charge` only |
+| `block_discharge` | Load first with the discharge stop SOC at 100 %: PV still charges, nothing discharges |
+| `grid_charge` | Battery first all day, grid charging on, charge power from the charge limit, up to the maximum SOC |
+| `grid_discharge` | Grid first all day, discharge power from the discharge limit, down to the minimum SOC |
+
+The select shows a new mode only after Growatt accepted the write; a failed write keeps the old
+mode and shows the error in the attribute `last_error`. Only settings that changed are written.
+A limit change is written about three seconds later, or together with a mode change that follows
+it. The attribute `inverter_mode` shows the mode the last settings read reports.
+
+**Setup in the EOS Energiezentrale:** add the battery as **Other manufacturer (via Home
+Assistant)**, choose the control type with mode and charge/discharge limits, and map the
+entities above. The mode names are the Energiezentrale's own, so its default mode mapping fits.
+Enable forced grid export in the Energiezentrale only if `grid_discharge` is wanted.
 
 ## Actions
 
