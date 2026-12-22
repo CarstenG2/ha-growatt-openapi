@@ -16,7 +16,7 @@ LAST = {
     "eselftotal": 8904.3, "vBus1": 693.8, "statusText": "Bat Online", "serialNum": "SN1",
     "time": "2026-11-14 10:06:44",
 }
-SETTINGS = {"chargePowerCommand": 20, "acChargeEnable": 0}
+SETTINGS = {"chargePowerCommand": 20, "acChargeEnable": 0, "pmax": 10000}
 
 
 def _data():
@@ -174,3 +174,64 @@ async def test_options_flow_rejects_out_of_range(hass, entry, values):
     result = await hass.config_entries.options.async_init(entry.entry_id)
     with pytest.raises(vol.Invalid):
         await hass.config_entries.options.async_configure(result["flow_id"], values)
+
+
+def _control_id(hass, platform, key):
+    return er.async_get(hass).async_get_entity_id(platform, DOMAIN, f"SN1_{key}")
+
+
+async def test_battery_control_entities_exist(hass, entry):
+    mode = hass.states.get(_control_id(hass, "select", "battery_mode"))
+    assert mode.state == "auto"
+    assert mode.attributes["options"] == [
+        "auto", "limits", "block_discharge", "grid_charge", "grid_discharge"]
+    charge = hass.states.get(_control_id(hass, "number", "battery_charge_limit"))
+    assert charge.attributes["max"] == 10000
+    assert charge.attributes["unit_of_measurement"] == "W"
+    assert _control_id(hass, "sensor", "battery_power")
+    assert _control_id(hass, "sensor", "grid_power")
+
+
+async def test_mode_change_writes_once_and_shows_the_mode(hass, entry):
+    write = AsyncMock(return_value="")
+    with patch("custom_components.growatt_web.source.SourceController.write", write):
+        await hass.services.async_call(
+            "number", "set_value",
+            {"entity_id": _control_id(hass, "number", "battery_charge_limit"), "value": 3000},
+            blocking=True,
+        )
+        await hass.services.async_call(
+            "select", "select_option",
+            {"entity_id": _control_id(hass, "select", "battery_mode"), "option": "grid_charge"},
+            blocking=True,
+        )
+        written = {call.args[0]: call.args[1] for call in write.await_args_list}
+        assert written["mix_ac_charge_time_period"][:3] == ["30", "100", "1"]
+        assert written["mix_load_flast_value_multi"] == ["100"]
+        assert hass.states.get(_control_id(hass, "select", "battery_mode")).state == "grid_charge"
+        # The same state again writes nothing.
+        write.reset_mock()
+        await hass.services.async_call(
+            "select", "select_option",
+            {"entity_id": _control_id(hass, "select", "battery_mode"), "option": "grid_charge"},
+            blocking=True,
+        )
+        write.assert_not_awaited()
+
+
+async def test_failed_write_keeps_the_old_mode(hass, entry):
+    from homeassistant.exceptions import HomeAssistantError
+
+    from custom_components.growatt_web.api import GrowattError
+
+    write = AsyncMock(side_effect=GrowattError("rate limit"))
+    with patch("custom_components.growatt_web.source.SourceController.write", write):
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                "select", "select_option",
+                {"entity_id": _control_id(hass, "select", "battery_mode"), "option": "block_discharge"},
+                blocking=True,
+            )
+    state = hass.states.get(_control_id(hass, "select", "battery_mode"))
+    assert state.state == "auto"
+    assert "rate limit" in state.attributes["last_error"]

@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
 from .api import GrowattDevice, GrowattWebClient
+from .battery import BatteryController
 from .const import (
     CONF_API_TOKEN,
     CONF_MODEL,
@@ -21,7 +22,7 @@ from .openapi import OpenApiClient
 from .services import async_register_services
 from .source import SourceController
 
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.SENSOR, Platform.SELECT, Platform.NUMBER]
 
 type GrowattWebConfigEntry = ConfigEntry[GrowattWebCoordinator]
 
@@ -54,6 +55,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: GrowattWebConfigEntry) -
     # a fresh portal login each time. A failed poll leaves the sensors unavailable;
     # the controller's own backoff decides when to try again.
     await coordinator.async_refresh()
+    coordinator.battery = BatteryController(hass, coordinator)
+    entry.async_on_unload(coordinator.async_add_listener(coordinator.battery.notify))
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     async_register_services(hass)

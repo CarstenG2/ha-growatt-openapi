@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -13,6 +14,9 @@ from homeassistant.util import dt as dt_util
 from .api import GrowattData, GrowattDevice, GrowattError
 from .const import DOMAIN
 from .source import SourceController
+
+if TYPE_CHECKING:
+    from .battery import BatteryController
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,6 +48,7 @@ class GrowattWebCoordinator(DataUpdateCoordinator[GrowattData]):
         self.source = source
         self.device = device
         self.last_success: datetime | None = None
+        self.battery: BatteryController | None = None
 
     async def _async_update_data(self) -> GrowattData:
         try:
