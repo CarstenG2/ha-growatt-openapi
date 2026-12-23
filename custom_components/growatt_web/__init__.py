@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 
 from .api import GrowattDevice, GrowattWebClient
 from .battery import BatteryController
@@ -13,7 +16,10 @@ from .const import (
     CONF_API_TOKEN,
     CONF_MODEL,
     CONF_PLANT_ID,
+    CONF_REPEAT_VALUES,
     CONF_SERIAL,
+    DEFAULT_REPEAT_VALUES,
+    REPEAT_INTERVAL,
     live_interval,
     settings_interval_seconds,
 )
@@ -60,12 +66,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: GrowattWebConfigEntry) -
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     async_register_services(hass)
+    if entry.options.get(CONF_REPEAT_VALUES, DEFAULT_REPEAT_VALUES):
+
+        @callback
+        def repeat_values(_now: datetime) -> None:
+            """Report the current states again. No Growatt request; unavailable stays unavailable."""
+            coordinator.async_update_listeners()
+
+        entry.async_on_unload(async_track_time_interval(hass, repeat_values, REPEAT_INTERVAL))
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: GrowattWebConfigEntry) -> None:
-    """New poll intervals take effect through a reload."""
+    """New options take effect through a reload."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 

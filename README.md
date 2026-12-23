@@ -76,14 +76,22 @@ Assistant's config entry storage, like for any other integration.
 
 ### Options
 
-**Growatt OpenAPI** -> **Configure** sets the poll intervals:
+**Growatt OpenAPI** -> **Configure** sets the poll intervals and the repeated reports:
 
 | Option | Default | Range |
 |---|---|---|
 | Live data | 10 minutes | 5-60 minutes |
 | Settings | 60 minutes | 30 minutes - 24 hours |
+| Report the last values again every 30 seconds | off | on/off |
 
 The settings are also read again after every write. Saving the options reloads the integration.
+
+**Repeated reports:** the EOS Energiezentrale rejects a grid power value 45 seconds and a house
+or battery value 120 seconds after its last report, which is shorter than any possible poll
+interval. With this option the integration reports the last values to Home Assistant again every
+30 seconds, without an extra request to Growatt. After a failed poll the sensors are unavailable
+as usual. A repeated value can be several minutes old although its report time is recent;
+`lastUpdateTime` shows its real age. Keep that in mind when a controller acts on these values.
 
 ## Entities
 
