@@ -13,6 +13,12 @@ DEFAULT_SETTINGS_INTERVAL = 60
 LIVE_INTERVAL_RANGE = (5, 60)
 SETTINGS_INTERVAL_RANGE = (30, 24 * 60)
 
+# Option: report the last values to Home Assistant again between two polls, for
+# consumers that treat a value as stale when its last report is too old.
+CONF_REPEAT_VALUES = "repeat_values"
+DEFAULT_REPEAT_VALUES = False
+REPEAT_INTERVAL = timedelta(seconds=30)
+
 
 def live_interval(options: dict) -> timedelta:
     return timedelta(minutes=options.get(CONF_LIVE_INTERVAL, DEFAULT_LIVE_INTERVAL))

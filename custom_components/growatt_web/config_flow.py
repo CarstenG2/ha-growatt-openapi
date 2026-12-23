@@ -12,6 +12,7 @@ from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -23,9 +24,11 @@ from .const import (
     CONF_LIVE_INTERVAL,
     CONF_MODEL,
     CONF_PLANT_ID,
+    CONF_REPEAT_VALUES,
     CONF_SERIAL,
     CONF_SETTINGS_INTERVAL,
     DEFAULT_LIVE_INTERVAL,
+    DEFAULT_REPEAT_VALUES,
     DEFAULT_SETTINGS_INTERVAL,
     DOMAIN,
     LIVE_INTERVAL_RANGE,
@@ -123,7 +126,7 @@ def _minutes(value_range: tuple[int, int]) -> Any:
 
 
 class GrowattWebOptionsFlow(OptionsFlow):
-    """Poll intervals for the live data and the settings, in minutes."""
+    """Poll intervals in minutes, and whether to repeat the last values between polls."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -141,6 +144,10 @@ class GrowattWebOptionsFlow(OptionsFlow):
                     CONF_SETTINGS_INTERVAL,
                     default=options.get(CONF_SETTINGS_INTERVAL, DEFAULT_SETTINGS_INTERVAL),
                 ): _minutes(SETTINGS_INTERVAL_RANGE),
+                vol.Required(
+                    CONF_REPEAT_VALUES,
+                    default=options.get(CONF_REPEAT_VALUES, DEFAULT_REPEAT_VALUES),
+                ): BooleanSelector(),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

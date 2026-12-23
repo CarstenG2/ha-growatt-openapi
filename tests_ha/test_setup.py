@@ -1,12 +1,13 @@
 """Setup, entities and actions inside a real Home Assistant core (no network)."""
 
+from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.growatt_web.api import GrowattData
+from custom_components.growatt_web.api import GrowattData, GrowattError
 from custom_components.growatt_web.const import DOMAIN
 from custom_components.growatt_web.openapi import to_growatt_data
 
@@ -154,7 +155,7 @@ async def test_options_flow_sets_intervals_and_reloads(hass, entry):
         )
         await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {"live_interval": 5, "settings_interval": 30}
+    assert entry.options == {"live_interval": 5, "settings_interval": 30, "repeat_values": False}
     assert entry.runtime_data.update_interval == timedelta(minutes=5)
     assert entry.runtime_data.source._settings_interval == 1800
 
@@ -235,3 +236,77 @@ async def test_failed_write_keeps_the_old_mode(hass, entry):
     state = hass.states.get(_control_id(hass, "select", "battery_mode"))
     assert state.state == "auto"
     assert "rate limit" in state.attributes["last_error"]
+
+
+async def _setup_with_options(hass, options, fetch):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="SN1",
+        data={"username": "u", "password": "p", "plant_id": "1", "serial": "SN1",
+              "model": "SPH", "api_token": "T"},
+        options=options,
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.growatt_web.source.SourceController.fetch", fetch):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    return entry
+
+
+async def _advance(hass, freezer, seconds):
+    freezer.tick(timedelta(seconds=seconds))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+
+
+def _state(hass):
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "SN1_chargepower")
+    return hass.states.get(entity_id)
+
+
+async def test_values_are_not_repeated_by_default(hass, freezer):
+    await _setup_with_options(hass, {}, AsyncMock(return_value=_data()))
+    before = _state(hass).last_reported
+    await _advance(hass, freezer, 31)
+    assert _state(hass).last_reported == before
+
+
+async def test_repeat_option_reports_again_without_a_poll(hass, freezer):
+    fetch = AsyncMock(return_value=_data())
+    entry = await _setup_with_options(hass, {"repeat_values": True}, fetch)
+    before = _state(hass)
+    reported, changed = before.last_reported, before.last_changed
+    await _advance(hass, freezer, 31)
+    after = _state(hass)
+    assert (after.last_reported - reported).total_seconds() >= 30
+    assert after.last_changed == changed
+    assert float(after.state) == 0.76
+    assert fetch.await_count == 1
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    await _advance(hass, freezer, 31)
+    assert _state(hass).state == "unavailable"
+
+
+async def test_repeat_option_keeps_failed_poll_unavailable(hass, freezer):
+    fetch = AsyncMock(side_effect=GrowattError("down"))
+    await _setup_with_options(hass, {"repeat_values": True}, fetch)
+    assert _state(hass).state == "unavailable"
+    await _advance(hass, freezer, 31)
+    assert _state(hass).state == "unavailable"
+
+
+async def test_options_dialog_stores_repeat_option(hass, entry):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    with patch(
+        "custom_components.growatt_web.source.SourceController.fetch",
+        AsyncMock(return_value=_data()),
+    ):
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {"live_interval": 5, "settings_interval": 60, "repeat_values": True},
+        )
+        await hass.async_block_till_done()
+    assert result["type"] == "create_entry"
+    assert entry.options["repeat_values"] is True
